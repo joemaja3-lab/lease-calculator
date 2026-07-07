@@ -28,14 +28,21 @@ quiver/
 ├── postcss.config.js
 ├── .gitignore
 ├── .env.example
-├── prompts/
-│   └── listing-extraction-v2.txt
+├── DEPLOYMENT.md              ← step-by-step deploy runbook
+├── api/
+│   └── ai.js                  ← Vercel serverless proxy (Anthropic key lives server-side)
+├── supabase/
+│   └── schema.sql             ← run once in Supabase SQL Editor
+├── public/
+│   └── prompts/
+│       └── listing-extraction-v2.txt
 └── src/
-    ├── main.jsx
+    ├── main.jsx               ← Clerk gate (activates when key is set)
     ├── App.jsx
     ├── index.css
     ├── lib/
-    │   ├── extract.js
+    │   ├── extract.js         ← calls /api/ai, never api.anthropic.com directly
+    │   ├── auth.js
     │   └── supabase.js
     ├── components/
     │   ├── ListingExtractor.jsx
@@ -64,11 +71,16 @@ cp .env.example .env.local
 Open `.env.local` and fill in your actual keys:
 
 ```
-VITE_ANTHROPIC_API_KEY=     ← from console.anthropic.com → API Keys
+ANTHROPIC_API_KEY=          ← from console.anthropic.com → API Keys (server-side only — no VITE_ prefix)
 VITE_SUPABASE_URL=          ← from Supabase → Settings → API → Project URL
 VITE_SUPABASE_ANON_KEY=     ← from Supabase → Settings → API → anon public key
-VITE_CLERK_PUBLISHABLE_KEY= ← from Clerk dashboard (add later)
+VITE_CLERK_PUBLISHABLE_KEY= ← from Clerk dashboard (Phase 2 — leave unset for now)
+CLERK_SECRET_KEY=           ← from Clerk dashboard (Phase 2 — leave unset for now)
 ```
+
+> The Anthropic key is deliberately **not** `VITE_`-prefixed: `VITE_` vars are
+> bundled into the browser where anyone can read them. The key is only read
+> by the serverless function in `api/ai.js`.
 
 ### 4. Set up your Supabase database
 
@@ -119,23 +131,16 @@ npm run dev
 
 Open `http://localhost:5173` — you should see the Quiver jobs page.
 
-### 6. Push to GitHub and deploy on Vercel
+> `npm run dev` serves the frontend only. Extraction goes through the
+> `/api/ai` serverless function, which needs Vercel's dev server:
+> `npm i -g vercel && vercel dev`. Jobs (Supabase) work either way.
 
-```bash
-git init
-git add .
-git commit -m "Initial Quiver setup"
-git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/quiver.git
-git push -u origin main
-```
+### 6. Deploy on Vercel
 
-Then in Vercel:
-- Import the `quiver` repo
-- Add the same 4 environment variables under Settings → Environment Variables
-- Deploy
-
-Done — you'll have a live URL. Every push to GitHub auto-redeploys.
+Follow **[DEPLOYMENT.md](./DEPLOYMENT.md)** — the exact click-by-click
+runbook. Short version: import the repo in Vercel (auto-detects Vite),
+add `ANTHROPIC_API_KEY`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`
+under Settings → Environment Variables, deploy. Every push auto-redeploys.
 
 ---
 
@@ -154,7 +159,7 @@ Done — you'll have a live URL. Every push to GitHub auto-redeploys.
 
 ## Updating the Extraction Prompt
 
-The prompt lives in `/prompts/listing-extraction-v2.txt`. When you improve it:
+The prompt lives in `/public/prompts/listing-extraction-v2.txt`. When you improve it:
 1. Edit the file
 2. Rename it `listing-extraction-v3.txt`
 3. Update the filename reference in `src/lib/extract.js` (line 1: `PROMPT_VERSION`)
@@ -169,4 +174,4 @@ The version is stored with every saved listing so you can track which prompt pro
 - [ ] Options list view — see all saved listings per job in a comparison table
 - [ ] Export to Excel — download the options list as a formatted spreadsheet
 - [ ] Prompt library — saved prompts for other TR tasks
-- [ ] Clerk login — invite-only access for the team
+- [x] Clerk login (code built — switches on when Clerk keys are set; see DEPLOYMENT.md step 4)
