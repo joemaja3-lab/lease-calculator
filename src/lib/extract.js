@@ -1,3 +1,5 @@
+import { getAuthToken } from './auth'
+
 const PROMPT_VERSION = 'v2'
 
 // Field labels for display
@@ -32,29 +34,28 @@ async function loadPrompt() {
 }
 
 export async function extractListing(inputText) {
-  const apiKey = import.meta.env.VITE_ANTHROPIC_API_KEY
-  if (!apiKey) throw new Error('Anthropic API key not configured')
-
   const prompt = await loadPrompt()
   const fullPrompt = `${prompt}\n\n---\n\nLISTING INPUT:\n\n${inputText}`
 
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
+  // Calls the server-side proxy (api/ai.js) — the Anthropic key and the
+  // model string live there, never in the browser bundle.
+  const headers = { 'Content-Type': 'application/json' }
+  const token = await getAuthToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const response = await fetch('/api/ai', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
+    headers,
     body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514',
       max_tokens: 4000,
       messages: [{ role: 'user', content: fullPrompt }],
     }),
   })
 
   if (!response.ok) {
-    const err = await response.json()
-    throw new Error(err.error?.message || 'Extraction API call failed')
+    const err = await response.json().catch(() => ({}))
+    const message = typeof err.error === 'string' ? err.error : err.error?.message
+    throw new Error(message || 'Extraction API call failed')
   }
 
   const data = await response.json()
