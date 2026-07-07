@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Commercial Lease Calculator</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: #f8fafc;
+      color: #374151;
+    }
+
+    .header-gradient {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+    }
+
+    .card-shadow {
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .section-card {
+      border-left: 4px solid #2563eb;
+    }
+
+    .kpi-card {
+      border-radius: 12px;
+      padding: 24px;
+      background: white;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    .pill-tabs {
+      display: inline-flex;
+      gap: 8px;
+      background: #f1f5f9;
+      padding: 6px;
+      border-radius: 10px;
+    }
+
+    .pill-tab {
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: white;
+      border: none;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      color: #374151;
+      transition: all 0.2s ease;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    .pill-tab.active {
+      background: #2563eb;
+      color: white;
+      box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
+    }
+
+    .pill-tab:hover:not(.active) {
+      background: #e2e8f0;
+    }
+
+    .input-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .input-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .input-control {
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 14px;
+      background: white;
+      transition: all 0.2s ease;
+    }
+
+    .input-control:focus {
+      outline: none;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    .table-striped tbody tr:nth-child(even) {
+      background-color: #f8fafc;
+    }
+
+    .table-striped tbody tr:nth-child(odd) {
+      background-color: #ffffff;
+    }
+
+    .table-sticky-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useMemo, useCallback } = React;
+
+    // ─── Constants ─────────────────────────────────────────────────────────
+    const SQM_TO_SQFT = 10.7639;
+
+    // ─── Currency Config ───────────────────────────────────────────────────
+    const CURRENCIES = {
+      AUD: { symbol: "A$", name: "Australian Dollar" },
+      USD: { symbol: "US$", name: "US Dollar" },
+      EUR: { symbol: "€", name: "Euro" },
+      GBP: { symbol: "£", name: "British Pound" },
+      NZD: { symbol: "NZ$", name: "New Zealand Dollar" },
+      PGK: { symbol: "K", name: "Papua New Guinea Kina" },
+    };
+
+    // ─── Area Unit Conversion Helpers ──────────────────────────────────────
+    const toDisplayArea = (sqm, unit) => unit === 'sqft' ? Math.round(sqm * SQM_TO_SQFT) : sqm;
+    const toStoredArea = (val, unit) => unit === 'sqft' ? val / SQM_TO_SQFT : val;
+    const toDisplayCostPerArea = (costPerSqm, unit) => unit === 'sqft' ? costPerSqm / SQM_TO_SQFT : costPerSqm;
+    const toStoredCostPerArea = (val, unit) => unit === 'sqft' ? val * SQM_TO_SQFT : val;
+    const areaLabel = (unit) => unit === 'sqft' ? 'sqft' : 'sqm';
+
+    // ─── Utility Functions ─────────────────────────────────────────────────
+    const fmt = (val, currency = "AUD", decimals = 2) => {
+      const sym = CURRENCIES[currency]?.symbol || "$";
+      const n = Number(val) || 0;
+      const neg = n < 0;
+      const abs = Math.abs(n);
+      const str = abs.toLocaleString("en-AU", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+      return neg ? `-${sym}${str}` : `${sym}${str}`;
+    };
+
+    const fmtNum = (val, decimals = 2) => {
+      const n = Number(val) || 0;
+      return n.toLocaleString("en-AU", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    };
+
+    const pct = (val) => `${(Number(val) || 0).toFixed(2)}%`;
+
+    const addMonths = (dateStr, months) => {
+      const d = new Date(dateStr + "T00:00:00");
+      d.setMonth(d.getMonth() + months);
+      return d;
+    };
+
+    const monthLabel = (dateStr, monthOffset) => {
+      const d = addMonths(dateStr, monthOffset);
+      return d.toLocaleDateString("en-AU", { year: "numeric", month: "short" });
+    };
+
+    const yearOfLease = (monthIndex) => Math.floor(monthIndex / 12);
+
+    let _id = 100;
+    const nextId = () => ++_id;
+
+    // ─── Escalation Logic ──────────────────────────────────────────────────
+    const escalate = (base, year, type, rate, marketReviews = {}) => {
+      if (type === "market") {
+        let currentBase = base;
+        for (let y = 1; y <= year; y++) {
+          if (marketReviews[y] !== undefined && marketReviews[y] !== "") {
+            currentBase = Number(marketReviews[y]);
+          } else {
+            currentBase = currentBase * (1 + (rate || 0) / 100);
+          }
+        }
+        return currentBase;
+      }
+      // fixed or cpi — same math, CPI is just labelled differently
+      return base * Math.pow(1 + (rate || 0) / 100, year);
+    };
+
+    // ─── Default Lease Template ────────────────────────────────────────────
+    const newLease = (name = "Lease 1") => ({
+      id: nextId(),
+      name,
+      area: 1000,
+      startDate: "2026-01-01",
+      termYears: 5,
+      termMonths: 0,
+      baseRentPerSqm: 450,
+      escalationType: "fixed",
+      escalationRate: 3.5,
+      cpiAssumption: 3.0,
+      marketReviews: {},
+      marketReviewInterval: 3,
+      outgoingsPerSqm: 120,
+      outgoingsEscRate: 3.5,
+      parking: [
+        { id: nextId(), name: "On Grade", spaces: 25, ratePerMonth: 250, levyPerMonth: 30 },
+        { id: nextId(), name: "Undercover Secure", spaces: 15, ratePerMonth: 450, levyPerMonth: 50 },
+      ],
+      signagePerAnnum: 0,
+      storagePerAnnum: 0,
+      licensedAreaPerAnnum: 0,
+      rentFreeMonths: 6,
+      abatementMonths: 0,
+      abatementMonthlyAmount: 0,
+      capexTenantWorks: 0,
+      capexLandlordWorks: 0,
+      capexBaseBuilding: 0,
+      trFee: 0,
+      earlyAccessMonths: 0,
+      makeGoodPerSqm: 75,
+      fmCostsPerSqm: 0,
+      desks: 100,
+      fte: 80,
+      incentivePct: 0,
+      incentiveBasis: 'net',
+    });
+
+    const newDeal = (name = "Option 1") => ({
+      id: nextId(),
+      name,
+      leases: [newLease("Lease 1")],
+    });
+
+    // ─── Cash Flow Engine ──────────────────────────────────────────────────
+    const generateCashFlow = (lease) => {
+      const totalMonths = lease.termYears * 12 + lease.termMonths;
+      if (totalMonths <= 0) return [];
+
+      const rows = [];
+      const escRate = lease.escalationType === "cpi" ? lease.cpiAssumption : lease.escalationRate;
+
+      for (let m = 0; m < totalMonths; m++) {
+        const yr = yearOfLease(m);
+        const escalatedRent = escalate(lease.baseRentPerSqm, yr, lease.escalationType, escRate, lease.marketReviews);
+        const escalatedOuts = lease.outgoingsPerSqm * Math.pow(1 + (lease.outgoingsEscRate || 0) / 100, yr);
+        const escalatedSignage = (lease.signagePerAnnum || 0) * Math.pow(1 + (escRate || 0) / 100, yr);
+        const escalatedStorage = (lease.storagePerAnnum || 0) * Math.pow(1 + (escRate || 0) / 100, yr);
+        const escalatedLicensed = (lease.licensedAreaPerAnnum || 0) * Math.pow(1 + (escRate || 0) / 100, yr);
+        const escalatedFM = (lease.fmCostsPerSqm || 0) * Math.pow(1 + (escRate || 0) / 100, yr);
+        const escalatedMakeGood = (lease.makeGoodPerSqm || 0) * Math.pow(1 + (escRate || 0) / 100, yr);
+
+        // Monthly rent
+        let monthlyRent = (escalatedRent * lease.area) / 12;
+        let isRentFree = false;
+        let isAbatement = false;
+
+        if (m < (lease.rentFreeMonths || 0)) {
+          monthlyRent = 0;
+          isRentFree = true;
+        } else if (m < (lease.rentFreeMonths || 0) + (lease.abatementMonths || 0)) {
+          monthlyRent = Math.max(0, monthlyRent - (lease.abatementMonthlyAmount || 0));
+          isAbatement = true;
+        } else {
+          monthlyRent = Math.max(0, monthlyRent - (lease.abatementMonthlyAmount || 0));
+        }
+
+        // Monthly outgoings
+        const monthlyOuts = (escalatedOuts * lease.area) / 12;
+
+        // Monthly parking
+        let monthlyParking = 0;
+        let monthlyParkingLevy = 0;
+        (lease.parking || []).forEach((p) => {
+          monthlyParking += (p.spaces || 0) * (p.ratePerMonth || 0);
+          monthlyParkingLevy += (p.spaces || 0) * (p.levyPerMonth || 0);
+        });
+
+        // Monthly signage
+        const monthlySignage = escalatedSignage / 12;
+
+        // Monthly storage
+        const monthlyStorage = escalatedStorage / 12;
+
+        // Monthly licensed area
+        const monthlyLicensed = escalatedLicensed / 12;
+
+        // FM costs
+        const monthlyFM = (escalatedFM * lease.area) / 12;
+
+        // Make good provision (spread monthly)
+        const monthlyMakeGood = (escalatedMakeGood * lease.area) / totalMonths;
+
+        // Capex / fitout / TR fee — one-time in month 0
+        const capex = m === 0 ? -(lease.capexTenantWorks + lease.capexLandlordWorks + lease.capexBaseBuilding) : 0;
+        const trFee = m === 0 ? (lease.trFee || 0) : 0;
+
+        const totalMonthly = monthlyRent + monthlyOuts + monthlyParking + monthlyParkingLevy + monthlySignage + monthlyStorage + monthlyLicensed + monthlyFM + monthlyMakeGood + capex + trFee;
+
+        rows.push({
+          month: m + 1,
+          date: monthLabel(lease.startDate, m),
+          year: yr + 1,
+          rent: monthlyRent,
+          outgoings: monthlyOuts,
+          parking: monthlyParking,
+          parkingLevy: monthlyParkingLevy,
+          signage: monthlySignage,
+          storage: monthlyStorage,
+          licensed: monthlyLicensed,
+          fm: monthlyFM,
+          makeGood: monthlyMakeGood,
+          capex,
+          total: totalMonthly,
+          isRentFree,
+          isAbatement,
+          escalatedRentPsqm: escalatedRent,
+        });
+      }
+      return rows;
+    };
+
+    // ─── NPV Calculation ───────────────────────────────────────────────────
+    const calcNPV = (cashFlows, annualRate, field = "total") => {
+      const monthlyRate = annualRate / 100 / 12;
+      return cashFlows.reduce((sum, cf, i) => {
+        return sum + (cf[field] || 0) / Math.pow(1 + monthlyRate, i + 1);
+      }, 0);
+    };
+
+    // ─── Summary Calculations ──────────────────────────────────────────────
+    const calcLeaseSummary = (lease, cashFlows) => {
+      const totalMonths = lease.termYears * 12 + lease.termMonths;
+      const totalRent = cashFlows.reduce((s, r) => s + r.rent, 0);
+      const totalOuts = cashFlows.reduce((s, r) => s + r.outgoings, 0);
+      const totalParking = cashFlows.reduce((s, r) => s + r.parking + r.parkingLevy, 0);
+      const totalSignage = cashFlows.reduce((s, r) => s + r.signage, 0);
+      const totalStorage = cashFlows.reduce((s, r) => s + (r.storage || 0), 0);
+      const totalLicensed = cashFlows.reduce((s, r) => s + (r.licensed || 0), 0);
+      const totalFM = cashFlows.reduce((s, r) => s + r.fm, 0);
+      const totalMakeGood = cashFlows.reduce((s, r) => s + r.makeGood, 0);
+      const totalCapex = (lease.capexTenantWorks || 0) + (lease.capexLandlordWorks || 0) + (lease.capexBaseBuilding || 0);
+      const totalCost = cashFlows.reduce((s, r) => s + r.total, 0);
+      const totalTR = lease.trFee || 0;
+
+      const annualCost = totalCost / (totalMonths / 12);
+      const grossEffectiveRent = totalMonths > 0 ? (totalRent - totalCapex) / (lease.area * (totalMonths / 12)) : 0;
+      const netEffectiveRent = totalMonths > 0 ? totalRent / (lease.area * (totalMonths / 12)) : 0;
+      const costPerDesk = lease.desks > 0 ? annualCost / lease.desks : 0;
+      const costPerFTE = lease.fte > 0 ? annualCost / lease.fte : 0;
+
+      // Blended parking
+      const totalSpaces = (lease.parking || []).reduce((s, p) => s + (p.spaces || 0), 0);
+      const totalMonthlyParking = (lease.parking || []).reduce((s, p) => s + (p.spaces || 0) * ((p.ratePerMonth || 0) + (p.levyPerMonth || 0)), 0);
+      const blendedParkingRate = totalSpaces > 0 ? totalMonthlyParking / totalSpaces : 0;
+
+      // Incentive calculations
+      const baseRentAnnual = lease.baseRentPerSqm * lease.area;
+      const outgoingsAnnual = lease.outgoingsPerSqm * lease.area;
+      const incentiveBasisAmount = lease.incentiveBasis === 'gross' ? (baseRentAnnual + outgoingsAnnual) : baseRentAnnual;
+      const incentiveTotalCalc = (lease.incentivePct / 100) * incentiveBasisAmount * lease.termYears;
+
+      const rentFreeValue = (lease.baseRentPerSqm * lease.area / 12) * (lease.rentFreeMonths || 0);
+      const abatementValue = (lease.abatementMonthlyAmount || 0) * (lease.abatementMonths || 0);
+      const incentiveRemaining = incentiveTotalCalc - rentFreeValue - abatementValue - totalCapex;
+
+      return {
+        totalMonths, totalRent, totalOuts, totalParking, totalSignage, totalStorage, totalLicensed, totalFM, totalMakeGood,
+        totalCapex, totalCost, totalTR, annualCost, grossEffectiveRent, netEffectiveRent,
+        costPerDesk, costPerFTE, blendedParkingRate, totalSpaces,
+        incentiveTotalCalc, incentiveRemaining, rentFreeValue, abatementValue,
+      };
+    };
+
+    // ─── Remaining Liability ───────────────────────────────────────────────
+    const calcRemainingLiability = (lease, cashFlows, fromMonth) => {
+      const remaining = cashFlows.filter((cf) => cf.month >= fromMonth);
+      const totalMonths = lease.termYears * 12 + lease.termMonths;
+      const remainingMonths = totalMonths - fromMonth + 1;
+
+      const rentRemaining = remaining.reduce((s, r) => s + r.rent, 0);
+      const outsRemaining = remaining.reduce((s, r) => s + r.outgoings, 0);
+      const parkingRemaining = remaining.reduce((s, r) => s + r.parking + r.parkingLevy, 0);
+      const signageRemaining = remaining.reduce((s, r) => s + r.signage, 0);
+      const totalRemaining = remaining.reduce((s, r) => s + r.total, 0);
+
+      // Incentive clawback (pro-rata)
+      const totalCapex = (lease.capexTenantWorks || 0) + (lease.capexLandlordWorks || 0) + (lease.capexBaseBuilding || 0);
+      const clawbackRatio = totalMonths > 0 ? remainingMonths / totalMonths : 0;
+      const incentiveClawback = totalCapex * clawbackRatio;
+
+      // Make good at end of term
+      const escRate = lease.escalationType === "cpi" ? lease.cpiAssumption : lease.escalationRate;
+      const termYears = totalMonths / 12;
+      const makeGoodTotal = (lease.makeGoodPerSqm || 0) * Math.pow(1 + (escRate || 0) / 100, termYears) * lease.area;
+
+      return {
+        rentRemaining, outsRemaining, parkingRemaining, signageRemaining, totalRemaining,
+        incentiveClawback, makeGoodTotal, remainingMonths,
+        grandTotal: totalRemaining + incentiveClawback + makeGoodTotal,
+      };
+    };
+
+    // ─── UI Components ─────────────────────────────────────────────────────
+
+    // Input field component
+    const Field = ({ label, value, onChange, type = "number", step, min, className = "", suffix, prefix, wide, options }) => (
+      <div className={`input-field ${wide ? "col-span-2" : ""} ${className}`}>
+        {label && <label className="input-label">{label}</label>}
+        {options ? (
+          <select value={value} onChange={(e) => onChange(e.target.value)}
+            className="input-control">
+            {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        ) : (
+          <div className="flex items-center gap-1">
+            {prefix && <span className="text-xs text-gray-500">{prefix}</span>}
+            <input type={type} value={value} step={step} min={min}
+              onChange={(e) => onChange(type === "number" ? e.target.value : e.target.value)}
+              className="input-control flex-1" />
+            {suffix && <span className="text-xs text-gray-500 whitespace-nowrap">{suffix}</span>}
+          </div>
+        )}
+      </div>
+    );
+
+    // Section card
+    const Section = ({ title, children, className = "" }) => (
+      <div className={`bg-white rounded-[12px] section-card card-shadow p-6 ${className}`}>
+        {title && <h3 className="text-sm font-semibold text-gray-700 mb-4 uppercase tracking-wide">{title}</h3>}
+        {children}
+      </div>
+    );
+
+    // Tab button
+    const Tab = ({ active, onClick, children }) => (
+      <button onClick={onClick}
+        className={`pill-tab ${active ? "active" : ""}`}>
+        {children}
+      </button>
+    );
+
+    // ─── Lease Input Panel ─────────────────────────────────────────────────
+    const LeaseInputPanel = ({ lease, onChange, currency, areaUnit }) => {
+      const sym = CURRENCIES[currency]?.symbol || "$";
+
+      const update = (field, val) => {
+        const numFields = ["area", "termYears", "termMonths", "baseRentPerSqm", "escalationRate", "cpiAssumption",
+          "outgoingsPerSqm", "outgoingsEscRate", "signagePerAnnum", "storagePerAnnum", "licensedAreaPerAnnum",
+          "rentFreeMonths", "abatementMonths", "abatementMonthlyAmount", "capexTenantWorks", "capexLandlordWorks",
+          "capexBaseBuilding", "trFee", "earlyAccessMonths", "makeGoodPerSqm", "fmCostsPerSqm", "desks", "fte",
+          "marketReviewInterval", "incentivePct"];
+        if (numFields.includes(field)) {
+          onChange({ ...lease, [field]: val === "" ? "" : Number(val) });
+        } else {
+          onChange({ ...lease, [field]: val });
+        }
+      };
+
+      const updateArea = (val) => {
+        const storedVal = toStoredArea(Number(val) || 0, areaUnit);
+        update("area", storedVal);
+      };
+
+      const updateCostPerArea = (field, val) => {
+        const storedVal = toStoredCostPerArea(Number(val) || 0, areaUnit);
+        update(field, storedVal);
+      };
+
+      const updateParking = (idx, field, val) => {
+        const p = [...lease.parking];
+        p[idx] = { ...p[idx], [field]: field === "name" ? val : (val === "" ? "" : Number(val)) };
+        onChange({ ...lease, parking: p });
+      };
+
+      const addParking = () => {
+        onChange({ ...lease, parking: [...lease.parking, { id: nextId(), name: `Type ${lease.parking.length + 1}`, spaces: 0, ratePerMonth: 0, levyPerMonth: 0 }] });
+      };
+
+      const removeParking = (idx) => {
+        onChange({ ...lease, parking: lease.parking.filter((_, i) => i !== idx) });
+      };
+
+      const updateMarketReview = (year, val) => {
+        onChange({ ...lease, marketReviews: { ...lease.marketReviews, [year]: val } });
+      };
+
+      const totalTermMonths = (lease.termYears || 0) * 12 + (lease.termMonths || 0);
+      const totalTermYears = totalTermMonths / 12;
+      const reviewYears = [];
+      if (lease.escalationType === "market" && lease.marketReviewInterval > 0) {
+        for (let y = lease.marketReviewInterval; y < totalTermYears; y += lease.marketReviewInterval) {
+          reviewYears.push(y);
+        }
+      }
+
+      const capexTotal = (lease.capexTenantWorks || 0) + (lease.capexLandlordWorks || 0) + (lease.capexBaseBuilding || 0);
+      const rentFreeValue = (lease.baseRentPerSqm * lease.area / 12) * (lease.rentFreeMonths || 0);
+      const abatementValue = (lease.abatementMonthlyAmount || 0) * (lease.abatementMonths || 0);
+      const baseRentAnnual = lease.baseRentPerSqm * lease.area;
+      const outgoingsAnnual = lease.outgoingsPerSqm * lease.area;
+      const incentiveBasisAmount = lease.incentiveBasis === 'gross' ? (baseRentAnnual + outgoingsAnnual) : baseRentAnnual;
+      const incentiveTotalCalc = (lease.incentivePct / 100) * incentiveBasisAmount * lease.termYears;
+      const incentiveRemaining = incentiveTotalCalc - rentFreeValue - abatementValue - capexTotal;
+
+      return (
+        <div className="space-y-5">
+          <Section title="Lease Details">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label="Lease Name" value={lease.name} type="text" onChange={(v) => update("name", v)} />
+              <Field label={`Net Lettable Area`} value={toDisplayArea(lease.area, areaUnit)} onChange={updateArea} suffix={areaLabel(areaUnit)} />
+              <Field label="Start Date" value={lease.startDate} type="text" onChange={(v) => update("startDate", v)} />
+              <Field label="Desks / Workpoints" value={lease.desks} onChange={(v) => update("desks", v)} />
+              <Field label="Term – Years" value={lease.termYears} onChange={(v) => update("termYears", v)} min={0} />
+              <Field label="Term – Months" value={lease.termMonths} onChange={(v) => update("termMonths", v)} min={0} step={1} />
+              <Field label="FTE" value={lease.fte} onChange={(v) => update("fte", v)} />
+              <div className="input-field flex flex-col justify-end">
+                <span className="text-xs text-gray-400">Total Term</span>
+                <span className="text-sm font-medium text-gray-700 py-2">
+                  {lease.termYears || 0}y {lease.termMonths || 0}m ({totalTermMonths} months)
+                </span>
+              </div>
+            </div>
+          </Section>
+
+          <Section title="Rent & Escalation">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label={`Base Rent`} value={toDisplayCostPerArea(lease.baseRentPerSqm, areaUnit)} onChange={(v) => updateCostPerArea("baseRentPerSqm", v)} prefix={sym} suffix={`/sqm p.a.`} />
+              <Field label="Escalation Type" value={lease.escalationType} onChange={(v) => update("escalationType", v)}
+                options={[{ value: "fixed", label: "Fixed %" }, { value: "cpi", label: "CPI" }, { value: "market", label: "Market Review" }]} />
+              {lease.escalationType === "cpi" ? (
+                <Field label="CPI Assumption" value={lease.cpiAssumption} onChange={(v) => update("cpiAssumption", v)} suffix="% p.a." step={0.1} />
+              ) : (
+                <Field label="Escalation Rate" value={lease.escalationRate} onChange={(v) => update("escalationRate", v)} suffix="% p.a." step={0.1} />
+              )}
+              {lease.escalationType === "market" && (
+                <Field label="Review Every" value={lease.marketReviewInterval} onChange={(v) => update("marketReviewInterval", v)} suffix="years" />
+              )}
+            </div>
+            {lease.escalationType === "market" && reviewYears.length > 0 && (
+              <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-100">
+                <p className="text-xs text-gray-600 font-medium mb-3 uppercase">Market Review Rents</p>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {reviewYears.map((y) => (
+                    <Field key={y} label={`Year ${y} Review`} value={lease.marketReviews[y] || ""} onChange={(v) => updateMarketReview(y, v)} prefix={sym} suffix="/sqm" />
+                  ))}
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section title="Outgoings & Additional Costs">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label="Outgoings" value={toDisplayCostPerArea(lease.outgoingsPerSqm, areaUnit)} onChange={(v) => updateCostPerArea("outgoingsPerSqm", v)} prefix={sym} suffix={`/sqm p.a.`} />
+              <Field label="Outgoings Escalation" value={lease.outgoingsEscRate} onChange={(v) => update("outgoingsEscRate", v)} suffix="% p.a." step={0.1} />
+              <Field label="Building Signage" value={lease.signagePerAnnum} onChange={(v) => update("signagePerAnnum", v)} prefix={sym} suffix="p.a." />
+              <Field label="Storage" value={lease.storagePerAnnum} onChange={(v) => update("storagePerAnnum", v)} prefix={sym} suffix="p.a." />
+              <Field label="Licensed Area" value={lease.licensedAreaPerAnnum} onChange={(v) => update("licensedAreaPerAnnum", v)} prefix={sym} suffix="p.a." />
+              <Field label="FM Costs (internal)" value={toDisplayCostPerArea(lease.fmCostsPerSqm, areaUnit)} onChange={(v) => updateCostPerArea("fmCostsPerSqm", v)} prefix={sym} suffix={`/sqm p.a.`} />
+              <Field label="Make Good Provision" value={toDisplayCostPerArea(lease.makeGoodPerSqm, areaUnit)} onChange={(v) => updateCostPerArea("makeGoodPerSqm", v)} prefix={sym} suffix={`/${areaLabel(areaUnit)}`} />
+            </div>
+          </Section>
+
+          <Section title="Parking">
+            <div className="space-y-3">
+              {lease.parking.map((p, idx) => (
+                <div key={p.id} className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end p-4 bg-gray-50 rounded-lg border border-gray-200">
+                  <Field label="Type" value={p.name} type="text" onChange={(v) => updateParking(idx, "name", v)} />
+                  <Field label="Spaces" value={p.spaces} onChange={(v) => updateParking(idx, "spaces", v)} />
+                  <Field label="Rate /space /month" value={p.ratePerMonth} onChange={(v) => updateParking(idx, "ratePerMonth", v)} prefix={sym} />
+                  <Field label="Levy /space /month" value={p.levyPerMonth} onChange={(v) => updateParking(idx, "levyPerMonth", v)} prefix={sym} />
+                  <div className="input-field">
+                    <span className="text-xs text-gray-500">Monthly Total</span>
+                    <span className="text-sm font-medium py-2">{fmt((p.spaces || 0) * ((p.ratePerMonth || 0) + (p.levyPerMonth || 0)), currency)}</span>
+                  </div>
+                  <button onClick={() => removeParking(idx)} className="text-red-500 hover:text-red-700 text-xs font-medium py-2">Remove</button>
+                </div>
+              ))}
+              <button onClick={addParking} className="text-sm text-blue-600 hover:text-blue-800 font-medium">+ Add Parking Type</button>
+              {(() => {
+                const totalSpaces = lease.parking.reduce((s, p) => s + (p.spaces || 0), 0);
+                const totalCost = lease.parking.reduce((s, p) => s + (p.spaces || 0) * ((p.ratePerMonth || 0) + (p.levyPerMonth || 0)), 0);
+                const blended = totalSpaces > 0 ? totalCost / totalSpaces : 0;
+                return (
+                  <div className="flex gap-6 mt-4 p-4 bg-blue-50 rounded-lg border border-blue-100 text-sm">
+                    <span><strong>Total Spaces:</strong> {totalSpaces}</span>
+                    <span><strong>Total Monthly:</strong> {fmt(totalCost, currency)}</span>
+                    <span><strong>Blended Rate:</strong> {fmt(blended, currency)}/space/month</span>
+                  </div>
+                );
+              })()}
+            </div>
+          </Section>
+
+          <Section title="Incentives">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label="Rent Free" value={lease.rentFreeMonths} onChange={(v) => update("rentFreeMonths", v)} suffix="months" />
+              <Field label="Abatement Period" value={lease.abatementMonths} onChange={(v) => update("abatementMonths", v)} suffix="months" />
+              <Field label="Abatement Monthly Amount" value={lease.abatementMonthlyAmount} onChange={(v) => update("abatementMonthlyAmount", v)} prefix={sym} />
+              <Field label="Early Access" value={lease.earlyAccessMonths} onChange={(v) => update("earlyAccessMonths", v)} suffix="months" />
+            </div>
+          </Section>
+
+          <Section title="Capex / Fitout">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label="Tenant Works" value={lease.capexTenantWorks} onChange={(v) => update("capexTenantWorks", v)} prefix={sym} />
+              <Field label="Landlord Works" value={lease.capexLandlordWorks} onChange={(v) => update("capexLandlordWorks", v)} prefix={sym} />
+              <Field label="Base Building Upgrades" value={lease.capexBaseBuilding} onChange={(v) => update("capexBaseBuilding", v)} prefix={sym} />
+              <div className="input-field flex flex-col justify-end">
+                <span className="text-xs text-gray-500">Total</span>
+                <span className="text-sm font-medium text-gray-700 py-2">{fmt(capexTotal, currency)}</span>
+              </div>
+            </div>
+          </Section>
+
+          <Section title="Total Incentive Package">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              <Field label="Incentive Basis" value={lease.incentiveBasis} onChange={(v) => update("incentiveBasis", v)}
+                options={[{ value: "net", label: "Net Rent" }, { value: "gross", label: "Gross Rent" }]} />
+              <Field label="Total Incentive %" value={lease.incentivePct} onChange={(v) => update("incentivePct", v)} suffix="%" step={0.1} />
+            </div>
+
+            <div className="space-y-3 p-4 bg-blue-50 rounded-lg border border-blue-100">
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-gray-700 font-medium">Total Incentive (calculated)</span>
+                <span className="font-bold text-blue-900">{fmt(incentiveTotalCalc, currency, 0)}</span>
+              </div>
+              <div className="border-t border-blue-200 pt-3 space-y-2 text-sm">
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-600">Less: Rent Free Value</span>
+                  <span className="text-gray-700 font-medium">{fmt(rentFreeValue, currency, 0)}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-600">Less: Abatement Value</span>
+                  <span className="text-gray-700 font-medium">{fmt(abatementValue, currency, 0)}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-600">Less: Capex/Fitout</span>
+                  <span className="text-gray-700 font-medium">{fmt(capexTotal, currency, 0)}</span>
+                </div>
+              </div>
+              <div className={`border-t border-blue-200 pt-3 flex justify-between items-center text-sm font-semibold ${incentiveRemaining >= 0 ? "text-green-700" : "text-red-700"}`}>
+                <span>Remaining / Unallocated</span>
+                <span>{fmt(incentiveRemaining, currency, 0)}</span>
+              </div>
+            </div>
+          </Section>
+
+          <Section title="Other Costs">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label="TR Fee" value={lease.trFee} onChange={(v) => update("trFee", v)} prefix={sym} />
+            </div>
+          </Section>
+        </div>
+      );
+    };
+
+    // ─── Cash Flow Table ───────────────────────────────────────────────────
+    const CashFlowTable = ({ cashFlows, currency, displayMode, lease }) => {
+      const [viewMode, setViewMode] = useState("monthly"); // monthly or annual
+      const effectiveMode = viewMode;
+
+      const annualData = useMemo(() => {
+        if (effectiveMode !== "annual") return null;
+        const byYear = {};
+        cashFlows.forEach((cf) => {
+          const y = cf.year;
+          if (!byYear[y]) byYear[y] = { year: y, rent: 0, outgoings: 0, parking: 0, parkingLevy: 0, signage: 0, storage: 0, licensed: 0, fm: 0, makeGood: 0, capex: 0, total: 0, months: 0 };
+          byYear[y].rent += cf.rent;
+          byYear[y].outgoings += cf.outgoings;
+          byYear[y].parking += cf.parking;
+          byYear[y].parkingLevy += cf.parkingLevy;
+          byYear[y].signage += cf.signage;
+          byYear[y].storage += cf.storage || 0;
+          byYear[y].licensed += cf.licensed || 0;
+          byYear[y].fm += cf.fm;
+          byYear[y].makeGood += cf.makeGood;
+          byYear[y].capex += cf.capex;
+          byYear[y].total += cf.total;
+          byYear[y].months++;
+        });
+        return Object.values(byYear);
+      }, [cashFlows, effectiveMode]);
+
+      const rows = effectiveMode === "annual" ? annualData : cashFlows;
+      if (!rows || rows.length === 0) return <p className="text-gray-400 text-sm">No cash flow data. Check lease inputs.</p>;
+
+      return (
+        <div>
+          <div className="pill-tabs mb-4">
+            <button onClick={() => setViewMode("monthly")} className={`pill-tab ${viewMode === "monthly" ? "active" : ""}`}>Monthly</button>
+            <button onClick={() => setViewMode("annual")} className={`pill-tab ${viewMode === "annual" ? "active" : ""}`}>Annual</button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs table-striped">
+              <thead className="table-sticky-header">
+                <tr className="bg-gray-100 text-left">
+                  <th className="px-4 py-3 font-semibold text-gray-600">{effectiveMode === "annual" ? "Year" : "Month"}</th>
+                  {effectiveMode === "monthly" && <th className="px-4 py-3 font-semibold text-gray-600">Date</th>}
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Rent</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Outgoings</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Parking</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Levy</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Signage</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Storage</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Licensed</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">FM</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Make Good</th>
+                  <th className="px-4 py-3 font-semibold text-gray-600 text-right">Capex/Fitout</th>
+                  <th className="px-4 py-3 font-semibold text-gray-700 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i} className={`border-t border-gray-200 ${r.isRentFree ? "bg-green-50" : r.isAbatement ? "bg-amber-50" : ""}`}>
+                    <td className="px-4 py-2 text-gray-600">{effectiveMode === "annual" ? `Year ${r.year}` : r.month}</td>
+                    {effectiveMode === "monthly" && <td className="px-4 py-2 text-gray-500">{r.date}</td>}
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.rent, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.outgoings, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.parking, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.parkingLevy, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.signage, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.storage || 0, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.licensed || 0, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.fm, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.makeGood, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right text-gray-700">{fmt(r.capex, currency, 0)}</td>
+                    <td className="px-4 py-2 text-right font-semibold text-gray-900">{fmt(r.total, currency, 0)}</td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-gray-300 bg-gray-100 font-semibold">
+                  <td className="px-4 py-3 text-gray-700" colSpan={effectiveMode === "monthly" ? 2 : 1}>TOTAL</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.rent, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.outgoings, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.parking, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.parkingLevy, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.signage, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + (r.storage || 0), 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + (r.licensed || 0), 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.fm, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.makeGood, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmt(rows.reduce((s, r) => s + r.capex, 0), currency, 0)}</td>
+                  <td className="px-4 py-3 text-right text-gray-900">{fmt(rows.reduce((s, r) => s + r.total, 0), currency, 0)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    };
+
+    // ─── NPV Panel ─────────────────────────────────────────────────────
+    const NPVPanel = ({ cashFlows, currency, npvRate, setNpvRate }) => {
+      const npvFields = [
+        { key: "rent", label: "Net Rent" },
+        { key: "outgoings", label: "Outgoings" },
+        { key: "parking", label: "Parking (incl levy)" },
+        { key: "signage", label: "Signage" },
+        { key: "makeGood", label: "Make Good" },
+        { key: "total", label: "Total Occupancy Cost" },
+      ];
+
+      // For parking+levy combined
+      const adjustedCF = cashFlows.map((cf) => ({ ...cf, parking: cf.parking + cf.parkingLevy }));
+
+      return (
+        <Section title="Net Present Value Analysis">
+          <div className="mb-6">
+            <Field label="Discount Rate" value={npvRate} onChange={setNpvRate} suffix="% p.a." step={0.25} />
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+            {npvFields.map((f) => (
+              <div key={f.key} className="kpi-card bg-gradient-to-br from-blue-50 to-blue-100 border border-blue-200">
+                <p className="text-xs text-gray-600 font-medium mb-2">{f.label}</p>
+                <p className="text-2xl font-bold text-blue-900">{fmt(calcNPV(adjustedCF, Number(npvRate) || 0, f.key), currency, 0)}</p>
+              </div>
+            ))}
+          </div>
+          <div className="kpi-card bg-gradient-to-br from-emerald-50 to-emerald-100 border border-emerald-200">
+            <p className="text-xs text-gray-600 font-medium mb-2">NPV of Capex/Fitout</p>
+            <p className="text-2xl font-bold text-emerald-900">
+              {fmt(calcNPV(cashFlows.map(cf => ({ ...cf, capex: cf.capex })), Number(npvRate) || 0, "capex"), currency, 0)}
+            </p>
+          </div>
+        </Section>
+      );
+    };
+
+    // ─── Remaining Liability Panel ─────────────────────────────────────
+    const LiabilityPanel = ({ lease, cashFlows, currency }) => {
+      const [fromMonth, setFromMonth] = useState(1);
+      const totalMonths = (lease.termYears || 0) * 12 + (lease.termMonths || 0);
+      const liability = useMemo(() => calcRemainingLiability(lease, cashFlows, Number(fromMonth) || 1), [lease, cashFlows, fromMonth]);
+
+      return (
+        <Section title="Remaining Liability">
+          <div className="mb-6 max-w-xs">
+            <Field label={`From Month (1–${totalMonths})`} value={fromMonth} onChange={setFromMonth} min={1} step={1} />
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+            <div className="kpi-card bg-gray-50 border border-gray-200">
+              <p className="text-xs text-gray-600 font-medium mb-1">Remaining Months</p>
+              <p className="text-2xl font-bold text-gray-900">{liability.remainingMonths}</p>
+            </div>
+            <div className="kpi-card bg-blue-50 border border-blue-200">
+              <p className="text-xs text-gray-600 font-medium mb-1">Rent Remaining</p>
+              <p className="text-2xl font-bold text-blue-900">{fmt(liability.rentRemaining, currency, 0)}</p>
+            </div>
+            <div className="kpi-card bg-blue-50 border border-blue-200">
+              <p className="text-xs text-gray-600 font-medium mb-1">Outgoings Remaining</p>
+              <p className="text-2xl font-bold text-blue-900">{fmt(liability.outsRemaining, currency, 0)}</p>
+            </div>
+            <div className="kpi-card bg-purple-50 border border-purple-200">
+              <p className="text-xs text-gray-600 font-medium mb-1">Parking Remaining</p>
+              <p className="text-2xl font-bold text-purple-900">{fmt(liability.parkingRemaining, currency, 0)}</p>
+            </div>
+            <div className="kpi-card bg-amber-50 border border-amber-200">
+              <p className="text-xs text-gray-600 font-medium mb-1">Incentive Clawback (Pro-rata)</p>
+              <p className="text-2xl font-bold text-amber-900">{fmt(liability.incentiveClawback, currency, 0)}</p>
+            </div>
+            <div className="kpi-card bg-amber-50 border border-amber-200">
+              <p className="text-xs text-gray-600 font-medium mb-1">Make Good (Escalated)</p>
+              <p className="text-2xl font-bold text-amber-900">{fmt(liability.makeGoodTotal, currency, 0)}</p>
+            </div>
+          </div>
+          <div className="kpi-card bg-gradient-to-br from-red-50 to-red-100 border border-red-200">
+            <p className="text-xs text-gray-600 font-medium mb-2">Total Remaining Liability</p>
+            <p className="text-4xl font-bold text-red-900">{fmt(liability.grandTotal, currency, 0)}</p>
+            <p className="text-xs text-gray-600 mt-2">Includes occupancy costs, incentive clawback, and make good provision</p>
+          </div>
+        </Section>
+      );
+    };
+
+    // ─── Summary / Desk Cost Panel ─────────────────────────────────────
+    const SummaryPanel = ({ lease, cashFlows, currency, displayMode, areaUnit }) => {
+      const summary = useMemo(() => calcLeaseSummary(lease, cashFlows), [lease, cashFlows]);
+      const divisor = displayMode === "monthly" ? 12 : 1;
+      const periodLabel = displayMode === "monthly" ? "/month" : "/year";
+
+      return (
+        <div className="space-y-5">
+          <Section title={`Summary – ${lease.name}`}>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              <div className="kpi-card bg-gray-50 border border-gray-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Total Occupancy Cost</p>
+                <p className="text-2xl font-bold text-gray-900">{fmt(summary.totalCost, currency, 0)}</p>
+              </div>
+              <div className="kpi-card bg-gray-50 border border-gray-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Avg Annual Cost</p>
+                <p className="text-2xl font-bold text-gray-900">{fmt(summary.annualCost, currency, 0)}</p>
+              </div>
+              <div className="kpi-card bg-blue-50 border border-blue-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Gross Effective Rent</p>
+                <p className="text-2xl font-bold text-blue-900">{fmt(summary.grossEffectiveRent / divisor, currency)}</p>
+                <p className="text-xs text-gray-600 mt-1">/{areaLabel(areaUnit)} {periodLabel}</p>
+              </div>
+              <div className="kpi-card bg-blue-50 border border-blue-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Net Effective Rent</p>
+                <p className="text-2xl font-bold text-blue-900">{fmt(summary.netEffectiveRent / divisor, currency)}</p>
+                <p className="text-xs text-gray-600 mt-1">/{areaLabel(areaUnit)} {periodLabel}</p>
+              </div>
+              <div className="kpi-card bg-purple-50 border border-purple-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Cost per Desk</p>
+                <p className="text-2xl font-bold text-purple-900">{lease.desks > 0 ? fmt(summary.costPerDesk / divisor, currency, 0) : "N/A"}</p>
+                <p className="text-xs text-gray-600 mt-1">{lease.desks > 0 ? periodLabel : ""}</p>
+              </div>
+              <div className="kpi-card bg-purple-50 border border-purple-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Cost per FTE</p>
+                <p className="text-2xl font-bold text-purple-900">{lease.fte > 0 ? fmt(summary.costPerFTE / divisor, currency, 0) : "N/A"}</p>
+                <p className="text-xs text-gray-600 mt-1">{lease.fte > 0 ? periodLabel : ""}</p>
+              </div>
+              <div className="kpi-card bg-gray-50 border border-gray-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Blended Parking Rate</p>
+                <p className="text-2xl font-bold text-gray-900">{fmt(summary.blendedParkingRate, currency)}</p>
+                <p className="text-xs text-gray-600 mt-1">/space/month</p>
+              </div>
+              <div className="kpi-card bg-emerald-50 border border-emerald-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Capex / Fitout Total</p>
+                <p className="text-2xl font-bold text-emerald-900">{fmt(summary.totalCapex, currency, 0)}</p>
+              </div>
+              <div className="kpi-card bg-cyan-50 border border-cyan-200">
+                <p className="text-xs text-gray-600 font-medium mb-1">Total Incentive Package</p>
+                <p className="text-2xl font-bold text-cyan-900">{fmt(summary.incentiveTotalCalc, currency, 0)}</p>
+              </div>
+              <div className={`kpi-card border-2 ${summary.incentiveRemaining >= 0 ? "bg-green-50 border-green-200" : "bg-red-50 border-red-200"}`}>
+                <p className="text-xs text-gray-600 font-medium mb-1">Incentive Remaining</p>
+                <p className={`text-2xl font-bold ${summary.incentiveRemaining >= 0 ? "text-green-900" : "text-red-900"}`}>{fmt(summary.incentiveRemaining, currency, 0)}</p>
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <h4 className="text-xs font-semibold text-gray-700 mb-4 uppercase tracking-wide">Cost Breakdown (Over Term)</h4>
+              <div className="space-y-3">
+                {[
+                  { label: "Net Rent", val: summary.totalRent, color: "bg-gradient-to-r from-blue-400 to-blue-600" },
+                  { label: "Outgoings", val: summary.totalOuts, color: "bg-gradient-to-r from-cyan-400 to-cyan-600" },
+                  { label: "Parking", val: summary.totalParking, color: "bg-gradient-to-r from-purple-400 to-purple-600" },
+                  { label: "Signage", val: summary.totalSignage, color: "bg-gradient-to-r from-amber-400 to-amber-600" },
+                  { label: "Storage", val: summary.totalStorage, color: "bg-gradient-to-r from-teal-400 to-teal-600" },
+                  { label: "Licensed Area", val: summary.totalLicensed, color: "bg-gradient-to-r from-indigo-400 to-indigo-600" },
+                  { label: "FM Costs", val: summary.totalFM, color: "bg-gradient-to-r from-orange-400 to-orange-600" },
+                  { label: "Make Good", val: summary.totalMakeGood, color: "bg-gradient-to-r from-red-400 to-red-600" },
+                ].filter(item => item.val > 0).map((item) => {
+                  const pctVal = summary.totalCost > 0 ? (item.val / Math.abs(summary.totalCost)) * 100 : 0;
+                  return (
+                    <div key={item.label} className="flex items-center gap-3">
+                      <span className="text-xs text-gray-600 font-medium w-20">{item.label}</span>
+                      <div className="flex-1 bg-gray-200 rounded-full h-6 overflow-hidden">
+                        <div className={`${item.color} h-full rounded-full flex items-center px-2`} style={{ width: `${Math.max(pctVal, 2)}%` }}>
+                          <span className="text-white text-[10px] font-bold whitespace-nowrap">{pct(pctVal)}</span>
+                        </div>
+                      </div>
+                      <span className="text-xs text-gray-700 font-medium w-28 text-right">{fmt(item.val, currency, 0)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </Section>
+        </div>
+      );
+    };
+
+    // ─── Option Comparison Panel ─────────────────────────────────────────
+    const DealComparisonPanel = ({ deals, currency, displayMode }) => {
+      const [selectedDealIds, setSelectedDealIds] = useState([]);
+      const [groups, setGroups] = useState([]); // [{ name: "Group 1", optionIds: [1, 2] }]
+      const [newGroupName, setNewGroupName] = useState("");
+
+      const allSummaries = useMemo(() => {
+        return deals.map((deal) => {
+          const leaseSummaries = deal.leases.map((lease) => {
+            const cf = generateCashFlow(lease);
+            const summary = calcLeaseSummary(lease, cf);
+            return { lease, cf, summary };
+          });
+          const totalCost = leaseSummaries.reduce((s, ls) => s + ls.summary.totalCost, 0);
+          const totalArea = deal.leases.reduce((s, l) => s + (l.area || 0), 0);
+          const totalDesks = deal.leases.reduce((s, l) => s + (l.desks || 0), 0);
+          const totalFTE = deal.leases.reduce((s, l) => s + (l.fte || 0), 0);
+          const maxMonths = Math.max(...deal.leases.map(l => (l.termYears || 0) * 12 + (l.termMonths || 0)), 1);
+          const annualCost = totalCost / (maxMonths / 12);
+          return {
+            deal,
+            leaseSummaries,
+            totalCost,
+            totalArea,
+            totalDesks,
+            totalFTE,
+            annualCost,
+            costPerDesk: totalDesks > 0 ? annualCost / totalDesks : 0,
+            costPerFTE: totalFTE > 0 ? annualCost / totalFTE : 0,
+          };
+        });
+      }, [deals]);
+
+      const toggleDeal = (id) => {
+        setSelectedDealIds((prev) => prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]);
+      };
+
+      // Group management
+      const addGroup = () => {
+        if (!newGroupName.trim()) return;
+        setGroups((prev) => [...prev, { id: nextId(), name: newGroupName.trim(), optionIds: [] }]);
+        setNewGroupName("");
+      };
+
+      const removeGroup = (gid) => {
+        setGroups((prev) => prev.filter((g) => g.id !== gid));
+      };
+
+      const toggleOptionInGroup = (gid, optionId) => {
+        setGroups((prev) => prev.map((g) => {
+          if (g.id !== gid) return g;
+          const ids = g.optionIds.includes(optionId)
+            ? g.optionIds.filter((id) => id !== optionId)
+            : [...g.optionIds, optionId];
+          return { ...g, optionIds: ids };
+        }));
+      };
+
+      // Build comparison items: individual selected options + groups
+      const comparisonItems = useMemo(() => {
+        const items = [];
+
+        // Individual options (not in any group)
+        const groupedIds = new Set(groups.flatMap((g) => g.optionIds));
+        allSummaries.filter((s) => selectedDealIds.includes(s.deal.id) && !groupedIds.has(s.deal.id)).forEach((s) => {
+          items.push({ name: s.deal.name, ...s, isGroup: false });
+        });
+
+        // Groups
+        groups.forEach((g) => {
+          const members = allSummaries.filter((s) => g.optionIds.includes(s.deal.id));
+          if (members.length === 0) return;
+          const totalCost = members.reduce((s, m) => s + m.totalCost, 0);
+          const totalArea = members.reduce((s, m) => s + m.totalArea, 0);
+          const totalDesks = members.reduce((s, m) => s + m.totalDesks, 0);
+          const totalFTE = members.reduce((s, m) => s + m.totalFTE, 0);
+          const maxAnnualCost = members.reduce((s, m) => s + m.annualCost, 0);
+          items.push({
+            name: g.name + " (" + members.map(m => m.deal.name).join(" + ") + ")",
+            totalCost,
+            totalArea,
+            totalDesks,
+            totalFTE,
+            annualCost: maxAnnualCost,
+            costPerDesk: totalDesks > 0 ? maxAnnualCost / totalDesks : 0,
+            costPerFTE: totalFTE > 0 ? maxAnnualCost / totalFTE : 0,
+            isGroup: true,
+            deal: { id: g.id, name: g.name },
+          });
+        });
+
+        return items;
+      }, [allSummaries, selectedDealIds, groups]);
+
+      const divisor = displayMode === "monthly" ? 12 : 1;
+      const periodLabel = displayMode === "monthly" ? "p.m." : "p.a.";
+
+      return (
+        <div className="space-y-5">
+          <Section title="Select Options to Compare">
+            <div className="flex flex-wrap gap-2">
+              {deals.map((d) => (
+                <button key={d.id} onClick={() => toggleDeal(d.id)}
+                  className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${selectedDealIds.includes(d.id) ? "bg-blue-600 text-white shadow-md" : "bg-white border border-gray-300 text-gray-700 hover:bg-gray-50"}`}>
+                  {d.name} ({d.leases.length} lease{d.leases.length > 1 ? "s" : ""})
+                </button>
+              ))}
+            </div>
+          </Section>
+
+          {/* Grouping */}
+          <Section title="Group Options (e.g. Warehouse + Office as one)">
+            <p className="text-xs text-gray-500 mb-3">Create a group to combine multiple options into one comparison item.</p>
+            <div className="flex items-center gap-2 mb-4">
+              <input value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)}
+                className="input-control flex-1" placeholder="Group name, e.g. 'WH + Office'" onKeyDown={(e) => e.key === "Enter" && addGroup()} />
+              <button onClick={addGroup} className="px-4 py-2.5 text-sm rounded-lg font-medium bg-blue-600 text-white hover:bg-blue-700">Create Group</button>
+            </div>
+            {groups.map((g) => (
+              <div key={g.id} className="p-3 bg-gray-50 rounded-lg mb-2">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-semibold text-gray-700">{g.name}</span>
+                  <button onClick={() => removeGroup(g.id)} className="text-gray-400 hover:text-red-500 text-sm">Remove</button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {deals.map((d) => (
+                    <button key={d.id} onClick={() => toggleOptionInGroup(g.id, d.id)}
+                      className={`px-3 py-1.5 text-xs rounded-md font-medium transition-all ${g.optionIds.includes(d.id) ? "bg-green-600 text-white" : "bg-white border border-gray-300 text-gray-600 hover:bg-gray-100"}`}>
+                      {d.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </Section>
+
+          {comparisonItems.length > 0 && (
+            <div className="space-y-5">
+              <Section title="Comparison Table">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-gray-100">
+                        <th className="px-4 py-3 font-semibold text-gray-700 text-left">Metric</th>
+                        {comparisonItems.map((c, i) => (
+                          <th key={i} className="px-4 py-3 font-semibold text-gray-700 text-left">
+                            {c.name} {c.isGroup && <span className="text-xs font-normal text-blue-600">(grouped)</span>}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {[
+                        { label: "Total Area (sqm)", fn: (c) => fmtNum(c.totalArea, 0) },
+                        { label: "Total Desks", fn: (c) => fmtNum(c.totalDesks, 0) },
+                        { label: "Total FTE", fn: (c) => fmtNum(c.totalFTE, 0) },
+                        { label: "Total Occupancy Cost", fn: (c) => fmt(c.totalCost, currency, 0), bold: true },
+                        { label: `Annual Cost`, fn: (c) => fmt(c.annualCost / divisor, currency, 0) },
+                        { label: `Cost per Desk ${periodLabel}`, fn: (c) => c.totalDesks > 0 ? fmt(c.costPerDesk / divisor, currency, 0) : "N/A" },
+                        { label: `Cost per FTE ${periodLabel}`, fn: (c) => c.totalFTE > 0 ? fmt(c.costPerFTE / divisor, currency, 0) : "N/A" },
+                      ].map((row) => (
+                        <tr key={row.label} className="hover:bg-gray-50">
+                          <td className={`px-4 py-3 text-gray-700 ${row.bold ? "font-semibold" : ""}`}>{row.label}</td>
+                          {comparisonItems.map((c, i) => (
+                            <td key={i} className={`px-4 py-3 text-gray-700 ${row.bold ? "font-semibold" : ""}`}>{row.fn(c)}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Section>
+
+              {/* Visual comparison bar */}
+              <Section title="Cost Comparison">
+                {(() => {
+                  const maxCost = Math.max(...comparisonItems.map(c => c.totalCost), 1);
+                  return comparisonItems.map((c, i) => (
+                    <div key={i} className="mb-4 last:mb-0">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm font-medium text-gray-700 truncate">{c.name}</span>
+                        <span className="text-sm font-semibold text-gray-900">{fmt(c.totalCost, currency, 0)}</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-8 overflow-hidden">
+                        <div className={`h-full rounded-full flex items-center px-3 transition-all duration-300 ${c.isGroup ? "bg-gradient-to-r from-green-500 to-green-600" : "bg-gradient-to-r from-blue-500 to-blue-600"}`} style={{ width: `${(c.totalCost / maxCost) * 100}%` }}>
+                          <span className="text-white text-xs font-bold whitespace-nowrap">{pct((c.totalCost / maxCost) * 100)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ));
+                })()}
+              </Section>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    // ─── Main App ──────────────────────────────────────────────────────
+    function LeaseCalculator() {
+      const [deals, setDeals] = useState([newDeal("Option 1")]);
+      const [activeDealIdx, setActiveDealIdx] = useState(0);
+      const [activeLeaseIdx, setActiveLeaseIdx] = useState(0);
+      const [activeTab, setActiveTab] = useState("inputs");
+      const [currency, setCurrency] = useState("AUD");
+      const [displayMode, setDisplayMode] = useState("annual");
+      const [npvRate, setNpvRate] = useState(5);
+      const [areaUnit, setAreaUnit] = useState("sqm");
+
+      const activeDeal = deals[activeDealIdx] || deals[0];
+      const activeLease = activeDeal?.leases[activeLeaseIdx] || activeDeal?.leases[0];
+
+      const cashFlows = useMemo(() => activeLease ? generateCashFlow(activeLease) : [], [activeLease]);
+
+      const updateLease = useCallback((updatedLease) => {
+        setDeals((prev) => {
+          const d = [...prev];
+          const deal = { ...d[activeDealIdx], leases: [...d[activeDealIdx].leases] };
+          deal.leases[activeLeaseIdx] = updatedLease;
+          d[activeDealIdx] = deal;
+          return d;
+        });
+      }, [activeDealIdx, activeLeaseIdx]);
+
+      const addLease = () => {
+        setDeals((prev) => {
+          const d = [...prev];
+          const deal = { ...d[activeDealIdx], leases: [...d[activeDealIdx].leases, newLease(`Lease ${d[activeDealIdx].leases.length + 1}`)] };
+          d[activeDealIdx] = deal;
+          return d;
+        });
+        setActiveLeaseIdx(activeDeal.leases.length);
+      };
+
+      const removeLease = (idx) => {
+        if (activeDeal.leases.length <= 1) return;
+        setDeals((prev) => {
+          const d = [...prev];
+          const deal = { ...d[activeDealIdx], leases: d[activeDealIdx].leases.filter((_, i) => i !== idx) };
+          d[activeDealIdx] = deal;
+          return d;
+        });
+        setActiveLeaseIdx(Math.max(0, activeLeaseIdx - 1));
+      };
+
+      const addDeal = () => {
+        setDeals((prev) => [...prev, newDeal(`Option ${prev.length + 1}`)]);
+        setActiveDealIdx(deals.length);
+        setActiveLeaseIdx(0);
+      };
+
+      const removeDeal = (idx) => {
+        if (deals.length <= 1) return;
+        setDeals((prev) => prev.filter((_, i) => i !== idx));
+        setActiveDealIdx(Math.max(0, activeDealIdx - 1));
+        setActiveLeaseIdx(0);
+      };
+
+      const updateDealName = (idx, name) => {
+        setDeals((prev) => {
+          const d = [...prev];
+          d[idx] = { ...d[idx], name };
+          return d;
+        });
+      };
+
+      return (
+        <div className="min-h-screen bg-gray-50">
+          {/* Header */}
+          <div className="header-gradient text-white px-6 py-6 shadow-lg">
+            <div className="flex items-center justify-between flex-wrap gap-4">
+              <div>
+                <h1 className="text-3xl font-bold">Commercial Lease Calculator</h1>
+                <p className="text-blue-100 text-sm mt-1">Professional lease analysis & comparison tool</p>
+              </div>
+              <div className="flex items-center gap-4">
+                <Field label="Area Unit" value={areaUnit} onChange={setAreaUnit}
+                  options={[{ value: "sqm", label: "sqm" }, { value: "sqft", label: "sqft" }]} />
+                <Field label="Currency" value={currency} onChange={setCurrency}
+                  options={Object.entries(CURRENCIES).map(([k, v]) => ({ value: k, label: `${v.symbol} ${k}` }))} />
+                <Field label="Display" value={displayMode} onChange={setDisplayMode}
+                  options={[{ value: "annual", label: "Annual" }, { value: "monthly", label: "Monthly" }]} />
+              </div>
+            </div>
+          </div>
+
+          <div className="px-6 py-6">
+            {/* Option Selector */}
+            <div className="bg-white rounded-lg p-4 card-shadow mb-6">
+              <div className="mb-4">
+                <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Options</span>
+                <div className="flex items-center gap-2 mt-3 flex-wrap">
+                  {deals.map((d, idx) => (
+                    <div key={d.id} className="flex items-center gap-1">
+                      <button onClick={() => { setActiveDealIdx(idx); setActiveLeaseIdx(0); }}
+                        className={`px-4 py-2 text-sm rounded-lg font-medium transition-all ${idx === activeDealIdx ? "bg-blue-600 text-white shadow-md" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>
+                        {d.name}
+                      </button>
+                      {deals.length > 1 && (
+                        <button onClick={() => removeDeal(idx)} className="text-gray-400 hover:text-red-500 text-lg leading-none">×</button>
+                      )}
+                    </div>
+                  ))}
+                  <button onClick={addDeal} className="px-4 py-2 text-sm rounded-lg font-medium text-blue-600 border border-blue-300 hover:bg-blue-50">+ Add Option</button>
+                </div>
+              </div>
+              <div>
+                <input value={activeDeal.name} onChange={(e) => updateDealName(activeDealIdx, e.target.value)}
+                  className="input-control w-40" placeholder="Option name" />
+              </div>
+            </div>
+
+            {/* Lease Selector within Option */}
+            <div className="bg-white rounded-lg p-4 card-shadow mb-6">
+              <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">Leases in Option</span>
+              <div className="flex items-center gap-2 mt-3 flex-wrap">
+                {activeDeal.leases.map((l, idx) => (
+                  <div key={l.id} className="flex items-center gap-1">
+                    <button onClick={() => setActiveLeaseIdx(idx)}
+                      className={`px-4 py-2 text-sm rounded-lg font-medium transition-all ${idx === activeLeaseIdx ? "bg-gray-800 text-white shadow-md" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>
+                      {l.name} ({toDisplayArea(l.area, areaUnit)}{areaLabel(areaUnit)})
+                    </button>
+                    {activeDeal.leases.length > 1 && (
+                      <button onClick={() => removeLease(idx)} className="text-gray-400 hover:text-red-500 text-lg leading-none">×</button>
+                    )}
+                  </div>
+                ))}
+                <button onClick={addLease} className="px-4 py-2 text-sm rounded-lg font-medium text-blue-600 border border-blue-300 hover:bg-blue-50">
+                  + Add Lease
+                </button>
+              </div>
+            </div>
+
+            {/* Tabs */}
+            <div className="pill-tabs mb-6">
+              {[
+                { key: "inputs", label: "Inputs" },
+                { key: "summary", label: "Summary" },
+                { key: "cashflow", label: "Cash Flow" },
+                { key: "npv", label: "NPV" },
+                { key: "liability", label: "Liability" },
+                { key: "compare", label: "Compare Options" },
+              ].map((t) => (
+                <Tab key={t.key} active={activeTab === t.key} onClick={() => setActiveTab(t.key)}>{t.label}</Tab>
+              ))}
+            </div>
+
+            {/* Tab Content */}
+            {activeTab === "inputs" && activeLease && (
+              <LeaseInputPanel lease={activeLease} onChange={updateLease} currency={currency} areaUnit={areaUnit} />
+            )}
+
+            {activeTab === "summary" && activeLease && (
+              <SummaryPanel lease={activeLease} cashFlows={cashFlows} currency={currency} displayMode={displayMode} areaUnit={areaUnit} />
+            )}
+
+            {activeTab === "cashflow" && activeLease && (
+              <Section title={`Cash Flow – ${activeLease.name}`}>
+                <CashFlowTable cashFlows={cashFlows} currency={currency} displayMode={displayMode} lease={activeLease} />
+              </Section>
+            )}
+
+            {activeTab === "npv" && activeLease && (
+              <NPVPanel cashFlows={cashFlows} currency={currency} npvRate={npvRate} setNpvRate={setNpvRate} />
+            )}
+
+            {activeTab === "liability" && activeLease && (
+              <LiabilityPanel lease={activeLease} cashFlows={cashFlows} currency={currency} />
+            )}
+
+            {activeTab === "compare" && (
+              <DealComparisonPanel deals={deals} currency={currency} displayMode={displayMode} />
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="bg-white border-t border-gray-200 px-6 py-4 mt-8">
+            <p className="text-xs text-gray-500 text-center">Built with Claude | Commercial Lease Calculator © 2026</p>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(LeaseCalculator));
+  </script>
+</body>
+</html>

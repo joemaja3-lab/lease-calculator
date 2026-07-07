@@ -1,7 +1,7 @@
 {
-  "buildCommand": "",
-  "outputDirectory": ".",
-  "routes": [
-    { "src": "/(.*)", "dest": "/index.html" }
-  ]
+  "functions": {
+    "api/ai.js": {
+      "maxDuration": 60
+    }
+  }
 }
