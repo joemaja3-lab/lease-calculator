@@ -1,0 +1,172 @@
+# Quiver — Tenant Rep Tools
+
+AI-powered listing data extraction for commercial tenant rep teams.
+
+---
+
+## What This Does
+
+1. You paste listing text or upload an agent PDF
+2. Claude extracts all listing fields into a structured table
+3. You review, edit any Low-confidence fields, and save to the job
+4. All listings are stored in Supabase against a client search job
+
+---
+
+## Drop-In Setup (do this once)
+
+### 1. Copy files into your project
+
+Drop these files into a new folder called `quiver`:
+
+```
+quiver/
+├── index.html
+├── package.json
+├── vite.config.js
+├── tailwind.config.js
+├── postcss.config.js
+├── .gitignore
+├── .env.example
+├── prompts/
+│   └── listing-extraction-v2.txt
+└── src/
+    ├── main.jsx
+    ├── App.jsx
+    ├── index.css
+    ├── lib/
+    │   ├── extract.js
+    │   └── supabase.js
+    ├── components/
+    │   ├── ListingExtractor.jsx
+    │   ├── ExtractionTable.jsx
+    │   └── ConfidenceBadge.jsx
+    └── pages/
+        └── JobsPage.jsx
+```
+
+### 2. Install dependencies
+
+Open Terminal, navigate to the quiver folder, and run:
+
+```bash
+npm install
+```
+
+### 3. Set up your environment variables
+
+Copy `.env.example` to `.env.local`:
+
+```bash
+cp .env.example .env.local
+```
+
+Open `.env.local` and fill in your actual keys:
+
+```
+VITE_ANTHROPIC_API_KEY=     ← from console.anthropic.com → API Keys
+VITE_SUPABASE_URL=          ← from Supabase → Settings → API → Project URL
+VITE_SUPABASE_ANON_KEY=     ← from Supabase → Settings → API → anon public key
+VITE_CLERK_PUBLISHABLE_KEY= ← from Clerk dashboard (add later)
+```
+
+### 4. Set up your Supabase database
+
+Go to Supabase → your project → SQL Editor → paste and run:
+
+```sql
+create table jobs (
+  id uuid primary key default gen_random_uuid(),
+  client_name text not null,
+  search_name text,
+  created_at timestamptz default now()
+);
+
+create table listings (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid references jobs(id) on delete cascade,
+  building_name text,
+  street_address text,
+  suburb text,
+  precinct text,
+  floor_level text,
+  area_sqm text,
+  face_rent text,
+  incentive text,
+  effective_rent text,
+  lease_term text,
+  car_parking text,
+  availability_date text,
+  fitout_condition text,
+  end_of_trip text,
+  nabers_rating text,
+  building_grade text,
+  agent_name text,
+  agent_contact text,
+  source_url text,
+  tr_notes text,
+  prompt_version text,
+  confidence_flags jsonb,
+  extracted_at timestamptz default now()
+);
+```
+
+### 5. Run locally
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173` — you should see the Quiver jobs page.
+
+### 6. Push to GitHub and deploy on Vercel
+
+```bash
+git init
+git add .
+git commit -m "Initial Quiver setup"
+git branch -M main
+git remote add origin https://github.com/YOUR-USERNAME/quiver.git
+git push -u origin main
+```
+
+Then in Vercel:
+- Import the `quiver` repo
+- Add the same 4 environment variables under Settings → Environment Variables
+- Deploy
+
+Done — you'll have a live URL. Every push to GitHub auto-redeploys.
+
+---
+
+## How To Use
+
+1. Open the app → click **+ New Job**
+2. Enter the client name (e.g. "Nestlé Australia") and an optional search name
+3. Click the job → you're now in the extractor
+4. Choose **Paste Text** or **Upload PDF**
+5. Click **Extract Listing Data** — takes 10–20 seconds
+6. Review the table — amber rows are Low confidence and need verification
+7. Edit any fields directly in the table
+8. Click **Save to Job**
+
+---
+
+## Updating the Extraction Prompt
+
+The prompt lives in `/prompts/listing-extraction-v2.txt`. When you improve it:
+1. Edit the file
+2. Rename it `listing-extraction-v3.txt`
+3. Update the filename reference in `src/lib/extract.js` (line 1: `PROMPT_VERSION`)
+4. Push to GitHub
+
+The version is stored with every saved listing so you can track which prompt produced which result.
+
+---
+
+## What's Next (Phase 2)
+
+- [ ] Options list view — see all saved listings per job in a comparison table
+- [ ] Export to Excel — download the options list as a formatted spreadsheet
+- [ ] Prompt library — saved prompts for other TR tasks
+- [ ] Clerk login — invite-only access for the team
